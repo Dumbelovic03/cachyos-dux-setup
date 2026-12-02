@@ -1,0 +1,7 @@
+com.bambulab.BambuStudio
+com.orcaslicer.OrcaSlicer
+com.discordapp.Discord
+com.super_productivity.SuperProductivity
+com.viber.Viber
+org.localsend.localsend_app
+org.onlyoffice.desktopeditors

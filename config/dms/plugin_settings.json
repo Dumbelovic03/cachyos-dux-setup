@@ -1,0 +1,13 @@
+{
+  "wallpaperCarousel": {
+    "enabled": true,
+    "wallpaperDirectory": "@HOME@/Documents/Pozadine",
+    "carouselMode": "infinite"
+  },
+  "dankKDEConnect": {
+    "enabled": true
+  },
+  "quickCapture": {
+    "enabled": true
+  }
+}

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+id=$(niri msg --json windows | jq -r '[.[] | select((.app_id // "" | ascii_downcase) | . == "org.gnome.nautilus" or . == "nautilus")][0].id // empty')
+if [[ -n $id ]]; then niri msg action focus-window --id "$id"; else exec nautilus; fi

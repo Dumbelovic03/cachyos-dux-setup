@@ -1,0 +1,5 @@
+.private/
+Pozadine/
+*.log
+*.bak
+__pycache__/
