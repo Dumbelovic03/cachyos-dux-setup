@@ -2,24 +2,42 @@
 set -Eeuo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 ROOT=$PWD
-[[ ${1:-} == --plan ]] && { cat packages/{system,apps,flatpak}.txt; echo 'Restore Niri/Dux, locale, services, Zen preferences; optional greeter and Tailscale.'; exit 0; }
-[[ $EUID -ne 0 ]] || { echo 'Pokreni kao običan korisnik, ne sudo.'; exit 1; }
-[[ -f /etc/os-release ]] && grep -qi cachyos /etc/os-release || { echo 'Samo CachyOS.'; exit 1; }
-read -r -p 'Instalirati pakete i vratiti konfiguraciju? [y/N] ' answer
+source scripts/select-apps.sh
+mapfile -t required < packages/system.txt
+mapfile -t apps < packages/apps.txt
+mapfile -t flat < packages/flatpak.txt
+mode=menu; plan_only=0
+case "${1:-}" in
+    '') ;;
+    --plan) mode=all; plan_only=1;;
+    --select-plan) plan_only=1;;
+    --all-apps) mode=all;;
+    --no-apps) mode=none;;
+    -h|--help) echo 'Usage: bash install.sh [--plan|--select-plan|--all-apps|--no-apps]'; exit 0;;
+    *) echo "Nepoznata opcija: $1"; exit 2;;
+esac
+[[ $# -le 1 ]] || { echo 'Koristi samo jednu opciju.'; exit 2; }
+if (( !plan_only )); then
+    [[ $EUID -ne 0 ]] || { echo 'Pokreni kao običan korisnik, ne sudo.'; exit 1; }
+    [[ -f /etc/os-release ]] && grep -qi cachyos /etc/os-release || { echo 'Samo CachyOS.'; exit 1; }
+fi
+select_apps "$mode" || { echo 'Otkazano. Sistem nije menjan.'; exit 0; }
+show_app_plan
+(( !plan_only )) || exit 0
+read -r -p 'Instalirati izabrane pakete i vratiti konfiguraciju? [y/N] ' answer
 [[ $answer == [yY] ]] || exit 0
 sudo -v
 sudo pacman -Syu
-mapfile -t required < packages/system.txt
-mapfile -t apps < packages/apps.txt
 missing=(); available=()
 for pkg in "${required[@]}"; do pacman -Si "$pkg" >/dev/null 2>&1 || missing+=("$pkg"); done
 if ((${#missing[@]})); then printf 'Nedostaju sistemski paketi: %s\n' "${missing[*]}"; exit 1; fi
 sudo pacman -S --needed "${required[@]}"
-for pkg in "${apps[@]}"; do if pacman -Si "$pkg" >/dev/null 2>&1; then available+=("$pkg"); else echo "PRESKOČENO (nema repo paketa): $pkg"; fi; done
+for pkg in "${selected_apps[@]}"; do if pacman -Si "$pkg" >/dev/null 2>&1; then available+=("$pkg"); else echo "PRESKOČENO (nema repo paketa): $pkg"; fi; done
 ((${#available[@]}==0)) || sudo pacman -S --needed "${available[@]}"
-flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-mapfile -t flat < packages/flatpak.txt
-flatpak install --user -y flathub "${flat[@]}"
+if ((${#selected_flat[@]})); then
+  flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+  flatpak install --user -y flathub "${selected_flat[@]}"
+fi
 if pgrep -x niri >/dev/null || pgrep -x dms >/dev/null; then
   echo 'Paketi su instalirani. Odjavi se iz Niri/Dux sesije i ponovi iz TTY (Ctrl+Alt+F3), radi bezbednog vraćanja konfiguracije.'; exit 1
 fi
@@ -53,7 +71,7 @@ if [[ -d "$ROOT/.private/extras" ]]; then
   fi
 fi
 # No entire browser profiles, only two defaults in the installed browser policy.
-if pacman -Q zen-browser-bin >/dev/null 2>&1; then
+if [[ " ${selected_apps[*]} " == *" zen-browser-bin "* ]] && pacman -Q zen-browser-bin >/dev/null 2>&1; then
  appini=$(pacman -Ql zen-browser-bin | awk '$2 ~ /\/application\.ini$/ {print $2; exit}')
  if [[ -n $appini ]]; then
   policy="$(dirname "$appini")/distribution/policies.json"
