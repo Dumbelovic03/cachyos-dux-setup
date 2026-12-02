@@ -4,7 +4,7 @@ Personal post-install configuration for CachyOS (x86_64), Niri 26.04 and Dux 2.1
 
 ## Before reinstalling (on your current laptop)
 
-1. Extract this project and run `bash sync-from-current.sh`. It only reads local files and writes an ignored `.private/` folder. It exports the wallpapers (top-level image files only), selected session settings and Kitty/Fastfetch main files. It also prepares current configuration copies in `.private/review/` for manual review; these are NOT automatically installed or published. No browser profile or auth data is exported.
+1. Extract this project and run `bash sync-from-current.sh`. It only reads local files and writes an ignored `.private/` folder. It exports the wallpapers (supported image files, including subdirectories), selected session settings and Kitty/Fastfetch main files. It also prepares current configuration copies in `.private/review/` for manual review; these are NOT automatically installed or published. No browser profile or auth data is exported.
 2. Back up `.private/` separately on your own drive. Do not use `git add -f .private`. Wallpapers may have personal metadata or redistribution restrictions; they remain private by default. Review any local extras before transfer. The actual wallpaper images were not supplied with this project.
 3. `python3 scripts/privacy-check.py` checks the bundled public templates for a few sensitive patterns; not a guarantee. Review all changed files and `git diff --cached` before publishing. Never upload the original review text.
 
@@ -21,6 +21,14 @@ Run `bash install.sh` for the checklist. All applications start selected; enter 
 - `bash install.sh --all-apps`: select all without showing the checklist, still requires confirmation.
 - `bash install.sh --no-apps`: select no optional apps, still requires confirmation and installs the required system packages.
 
+
+### Wallpaper selection
+
+After choosing applications, the installer asks whether to restore **all wallpapers from `.private/Pozadine/`** (yes/no), before the final installation confirmation. The default is no. If no supported images are in the local backup, it reports that and skips the copy. `--select-plan` previews the same choice without writing files; `--plan` remains noninteractive. Choosing no also skips restoring the saved wallpaper path/fill mode from private session extras, without deleting existing wallpapers. Other selected session settings can still be restored.
+
+For a complete backup including subdirectories, rerun `bash sync-from-current.sh` on your old system and recreate the private archive: `(umask 077; tar -czf ~/dux-private-backup.tar.gz .private)`. This uses image-only copying (JPG/JPEG/PNG/WebP/AVIF/BMP/GIF), preserves folders and does not overwrite existing backup images. If images were edited, make a fresh backup separately. Copy the archive to the new system and extract it in the cloned repository before running the installer: `tar -xzf /path/to/dux-private-backup.tar.gz`. The images are not on GitHub. Only extract your own trusted archive. Never commit `.private/` or the archive. This option copies the backed-up files, not a remote wallpaper collection. Existing destination images are not overwritten.
+
+Real installs refuse to start while the current user has an active Niri/Dux session or display environment; preview modes remain safe.
 
 The Dux Greeter is a separate component. At the end choose to configure it, or from TTY run `bash scripts/setup-greeter.sh`. Uses the `dux-greeter` repo package when available; otherwise follow the official prebuilt instructions shown by the script (no AUR). The official enable command may start greetd immediately, so use TTY, not a graphical terminal. After reboot check `dms-greeter status` and `dms doctor`. Auto-login is disabled intentionally. The old greeter compositor configuration is not copied; upstream creates it. If necessary use TTY to revert the display manager. Do not reboot if Niri validation or greeter setup fails.
 

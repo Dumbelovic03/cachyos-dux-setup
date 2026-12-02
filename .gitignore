@@ -3,3 +3,4 @@ Pozadine/
 *.log
 *.bak
 __pycache__/
+dux-private-backup*.tar*

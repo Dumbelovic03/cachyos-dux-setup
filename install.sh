@@ -3,6 +3,7 @@ set -Eeuo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 ROOT=$PWD
 source scripts/select-apps.sh
+source scripts/select-wallpapers.sh
 mapfile -t required < packages/system.txt
 mapfile -t apps < packages/apps.txt
 mapfile -t flat < packages/flatpak.txt
@@ -22,8 +23,20 @@ if (( !plan_only )); then
     [[ -f /etc/os-release ]] && grep -qi cachyos /etc/os-release || { echo 'Samo CachyOS.'; exit 1; }
 fi
 select_apps "$mode" || { echo 'Otkazano. Sistem nije menjan.'; exit 0; }
+if [[ ${1:-} == --plan ]]; then
+    restore_wallpapers=0
+    echo 'Pozadine: opcioni lokalni backup (izbor pri instalaciji).'
+else
+    select_wallpapers || { echo 'Otkazano. Sistem nije menjan.'; exit 0; }
+fi
 show_app_plan
+if [[ ${1:-} != --plan ]]; then show_wallpaper_plan; fi
 (( !plan_only )) || exit 0
+# Refuse a real install before any package or system changes in an active desktop.
+if [[ -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]] || pgrep -u "$UID" -x niri >/dev/null || pgrep -u "$UID" -x dms >/dev/null; then
+    echo 'Odjavi se iz graficke sesije i pokreni instalaciju iz TTY. Sistem nije menjan.'
+    exit 1
+fi
 read -r -p 'Instalirati izabrane pakete i vratiti konfiguraciju? [y/N] ' answer
 [[ $answer == [yY] ]] || exit 0
 sudo -v
@@ -37,9 +50,6 @@ for pkg in "${selected_apps[@]}"; do if pacman -Si "$pkg" >/dev/null 2>&1; then 
 if ((${#selected_flat[@]})); then
   flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
   flatpak install --user -y flathub "${selected_flat[@]}"
-fi
-if pgrep -x niri >/dev/null || pgrep -x dms >/dev/null; then
-  echo 'Paketi su instalirani. Odjavi se iz Niri/Dux sesije i ponovi iz TTY (Ctrl+Alt+F3), radi bezbednog vraćanja konfiguracije.'; exit 1
 fi
 umask 077
 backup="$HOME/.local/state/cachyos-dux-setup/backup-$(date +%Y%m%d-%H%M%S)-$$"
@@ -62,17 +72,23 @@ install -m644 scripts/paru-function.sh "$HOME/.config/cachyos-dux-setup/paru-fun
 touch "$HOME/.bashrc"
 line='source "$HOME/.config/cachyos-dux-setup/paru-function.sh"'
 grep -Fxq "$line" "$HOME/.bashrc" || printf '\n%s\n' "$line" >> "$HOME/.bashrc"
-if [[ -d "$ROOT/.private/Pozadine" ]]; then rsync -a --ignore-existing "$ROOT/.private/Pozadine/" "$HOME/Documents/Pozadine/"; fi
+if (( restore_wallpapers )); then
+    copy_wallpapers "$ROOT/.private/Pozadine" "$HOME/Documents/Pozadine"
+fi
 if [[ -d "$ROOT/.private/extras" ]]; then
   read -r -p 'Vratiti privatne UI postavke i Kitty/Fastfetch (iz lokalnog backupa)? [y/N] ' extra
   if [[ $extra == [yY] ]]; then
     if [[ -f $HOME/.local/state/dms/session.json ]]; then cp -a "$HOME/.local/state/dms/session.json" "$backup/session.json"; fi
-    python3 scripts/restore-extras.py
+    if (( restore_wallpapers )); then
+      python3 scripts/restore-extras.py
+    else
+      python3 scripts/restore-extras.py --skip-wallpapers
+    fi
   fi
 fi
 # No entire browser profiles, only two defaults in the installed browser policy.
 if [[ " ${selected_apps[*]} " == *" zen-browser-bin "* ]] && pacman -Q zen-browser-bin >/dev/null 2>&1; then
- appini=$(pacman -Ql zen-browser-bin | awk '$2 ~ /\/application\.ini$/ {print $2; exit}')
+ appini=$(pacman -Ql zen-browser-bin | awk '$2 ~ /\/application\.ini$/ && !found {print $2; found=1}')
  if [[ -n $appini ]]; then
   policy="$(dirname "$appini")/distribution/policies.json"
   if [[ -f $policy ]]; then sudo cp -a "$policy" "$backup/zen-policies.json"; fi
