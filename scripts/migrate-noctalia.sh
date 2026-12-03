@@ -1,52 +1,61 @@
 #!/usr/bin/env bash
-require_local_tty() {
-    local terminal
-    terminal=$(tty 2>/dev/null || true)
-    if [[ ! $terminal =~ ^/dev/tty[0-9]+$ || -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
-        printf '\nInstalacija migracije zahteva lokalni TTY. Sacuvaj otvorene fajlove.\n'
-        printf 'Ctrl+Alt+F3 (u GNOME Boxes koristi Send Key), prijavi se i pokreni:\n'
-        printf 'cd %q\nbash install.sh\n' "$ROOT"
-        printf 'U TTY instalater sam moze zaustaviti staru graficku sesiju. Sistem nije menjan.\n'
-        exit 1
-    fi
+# Sourced by the installer. Never kill the compositor or stop the display manager.
+prepare_quickshell_migration() {
+    local pkg answer
+    if pacman -Q quickshell >/dev/null 2>&1; then return 0; fi
+    if ! pacman -Q noctalia-qs >/dev/null 2>&1 && ! pacman -Q noctalia-qs-git >/dev/null 2>&1; then return 0; fi
+    echo 'Pronasao sam Noctalia Quickshell fork, koji moze biti u konfliktu sa standardnim Quickshell-om.'
+    echo 'Ako nastavis, Noctalia panel moze nestati tokom instalacije. Niri i terminal se ne zaustavljaju.'
+    read -r -p 'Zameniti Noctalia Quickshell fork? [y/N] ' answer
+    [[ $answer == [yY] ]] || { echo 'Migracija otkazana; paketi su prethodno mogli biti azurirani.'; exit 1; }
+    # Removing the fork and its exact known dependants is necessary before installing
+    # the real quickshell. Pacman still checks dependencies; never use -Rdd/-Rc.
+    local -a old=()
+    for pkg in cachyos-niri-noctalia noctalia noctalia-shell noctalia-shell-git noctalia-git noctalia-greeter noctalia-greeter-bin noctalia-greeter-git noctalia-qs noctalia-qs-git; do
+        if pacman -Q "$pkg" >/dev/null 2>&1; then old+=("$pkg"); fi
+    done
+    if ((${#old[@]})); then sudo pacman -R "${old[@]}"; fi
 }
-prepare_migration_session() {
-    local answer
-    require_local_tty
-    if pgrep -u "$UID" -x niri >/dev/null || pgrep -u "$UID" -x dms >/dev/null || systemctl is-active --quiet display-manager.service || systemctl is-active --quiet greetd.service; then
-        echo 'Stara graficka sesija ili display manager jos radi.'
-        echo 'Zaustavljanje zatvara otvorene graficke programe. Sacuvaj rad pre nastavka.'
-        read -r -p 'Zaustaviti graficku sesiju i nastaviti u ovom TTY? [y/N] ' answer
-        [[ $answer == [yY] ]] || { echo 'Otkazano.'; exit 0; }
-        if systemctl is-active --quiet display-manager.service; then sudo systemctl stop display-manager.service; fi
-        if systemctl is-active --quiet greetd.service; then sudo systemctl stop greetd.service; fi
-        if systemctl --user is-active --quiet niri.service; then systemctl --user stop niri.service; fi
-        if systemctl --user is-active --quiet dms.service; then systemctl --user stop dms.service; fi
-        if pgrep -u "$UID" -x niri >/dev/null || pgrep -u "$UID" -x dms >/dev/null; then
-            echo 'Niri/Dux jos radi. Odjavi staru sesiju (ne ovaj TTY) i ponovi instalaciju.' >&2
-            exit 1
-        fi
+queue_dux_migration() {
+    local config=$1 user pending unit
+    user=$(id -un)
+    [[ $user =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || { echo 'Nepodrzano korisnicko ime za systemd migraciju.' >&2; return 1; }
+    pending="$HOME/.config/.cachyos-dux-pending-niri"
+    if [[ -e $pending || -L $pending ]]; then
+        mv -- "$pending" "$pending.previous-$(date +%s)-$$"
     fi
-}
-remove_noctalia() {
-    local backup=$1 pkg unit rel
-    local -a remove=()
-    # Exact names only. No recursive removal, no cascade, no dependency bypass.
-    for pkg in cachyos-niri-noctalia noctalia noctalia-shell noctalia-shell-git noctalia-git noctalia-greeter noctalia-greeter-bin noctalia-greeter-git; do
-        if pacman -Q "$pkg" >/dev/null 2>&1; then remove+=("$pkg"); fi
-    done
-    for unit in noctalia.service noctalia-shell.service; do
-        if systemctl --user cat "$unit" >/dev/null 2>&1; then systemctl --user disable --now "$unit"; fi
-    done
-    if ((${#remove[@]})); then
-        printf 'Uklanjanje stare Noctalie: %s\n' "${remove[*]}"
-        sudo pacman -R "${remove[@]}"
+    cp -a -- "$config" "$pending"
+    # Unit and executed scripts are root-owned. User config deployment is unprivileged.
+    sudo install -Dm755 scripts/apply-niri-on-boot.sh /usr/local/libexec/cachyos-dux-apply-niri
+    sudo install -Dm755 scripts/remove-noctalia-on-boot.sh /usr/local/libexec/cachyos-dux-remove-noctalia
+    unit=$(mktemp)
+    cat > "$unit" <<UNIT
+[Unit]
+Description=Finalize CachyOS Dux migration before graphical login
+After=local-fs.target
+Before=display-manager.service greetd.service
+RequiresMountsFor=%h
+
+[Service]
+Type=oneshot
+User=$user
+ExecStart=/usr/local/libexec/cachyos-dux-apply-niri
+ExecStartPost=+/usr/local/libexec/cachyos-dux-remove-noctalia
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    # %h in a system unit is root's home, not User's home; use the actual path.
+    # CachyOS home paths normally have no spaces; reject unusual unit syntax.
+    if [[ $HOME != /home/"$user" ]]; then
+        rm -f -- "$unit"
+        echo 'Nestandardni home direktorijum; migracija nije zakazana.' >&2
+        return 1
     fi
-    # Keep old settings for recovery; never delete personal data.
-    for rel in .config/noctalia .config/noctalia-shell .config/quickshell/noctalia-shell .local/state/noctalia .local/share/noctalia .config/autostart/noctalia.desktop .config/autostart/noctalia-shell.desktop; do
-        if [[ -e $HOME/$rel || -L $HOME/$rel ]]; then
-            mkdir -p "$backup/noctalia/$(dirname "$rel")"
-            mv -- "$HOME/$rel" "$backup/noctalia/$rel"
-        fi
-    done
+    sed -i "s|RequiresMountsFor=%h|RequiresMountsFor=/home/$user|" "$unit"
+    sudo install -Dm644 "$unit" /etc/systemd/system/cachyos-dux-finalize.service
+    rm -f -- "$unit"
+    sudo systemctl daemon-reload
+    sudo systemctl enable cachyos-dux-finalize.service
 }
