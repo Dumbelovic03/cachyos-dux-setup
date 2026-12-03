@@ -2,8 +2,10 @@
 set -Eeuo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 ROOT=$PWD
+trap 'echo "Instalacija prekinuta na liniji $LINENO. Ako je graficka sesija zaustavljena, ponovo pokreni racunar ili display manager." >&2' ERR
 source scripts/select-apps.sh
 source scripts/select-wallpapers.sh
+source scripts/migrate-noctalia.sh
 mapfile -t required < packages/system.txt
 mapfile -t apps < packages/apps.txt
 mapfile -t flat < packages/flatpak.txt
@@ -22,6 +24,10 @@ if (( !plan_only )); then
     [[ $EUID -ne 0 ]] || { echo 'Pokreni kao običan korisnik, ne sudo.'; exit 1; }
     [[ -f /etc/os-release ]] && grep -qi cachyos /etc/os-release || { echo 'Samo CachyOS.'; exit 1; }
 fi
+# A virtual console survives closing the old desktop. Fail before the menu in a GUI terminal.
+if (( !plan_only )); then
+    require_local_tty
+fi
 select_apps "$mode" || { echo 'Otkazano. Sistem nije menjan.'; exit 0; }
 if [[ ${1:-} == --plan ]]; then
     restore_wallpapers=0
@@ -32,14 +38,10 @@ fi
 show_app_plan
 if [[ ${1:-} != --plan ]]; then show_wallpaper_plan; fi
 (( !plan_only )) || exit 0
-# Refuse a real install before any package or system changes in an active desktop.
-if [[ -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]] || pgrep -u "$UID" -x niri >/dev/null || pgrep -u "$UID" -x dms >/dev/null; then
-    echo 'Odjavi se iz graficke sesije i pokreni instalaciju iz TTY. Sistem nije menjan.'
-    exit 1
-fi
-read -r -p 'Instalirati izabrane pakete i vratiti konfiguraciju? [y/N] ' answer
+read -r -p 'Instalirati izabrane pakete, zameniti Noctaliu Dux-om i vratiti konfiguraciju? [y/N] ' answer
 [[ $answer == [yY] ]] || exit 0
 sudo -v
+prepare_migration_session
 sudo pacman -Syu
 missing=(); available=()
 for pkg in "${required[@]}"; do pacman -Si "$pkg" >/dev/null 2>&1 || missing+=("$pkg"); done
@@ -107,20 +109,24 @@ sudo localectl set-locale LANG=en_US.UTF-8
 sudo timedatectl set-timezone Europe/Belgrade
 sudo systemctl enable --now bluetooth.service tailscaled.service ananicy-cpp.service power-profiles-daemon.service
 sudo systemctl enable NetworkManager.service
-systemctl --user enable dms.service wireplumber.service pipewire.socket pipewire-pulse.socket
+systemctl --user daemon-reload
+systemctl --user enable wireplumber.service pipewire.socket pipewire-pulse.socket
+# Bind Dux to the native Niri session, not to every desktop.
+systemctl --user add-wants niri.service dms.service
 sudo install -d /etc/systemd/logind.conf.d
 lid=/etc/systemd/logind.conf.d/90-cachyos-dux-lid.conf
 if [[ -f $lid ]]; then sudo cp -a "$lid" "$backup/logind-lid.conf"; fi
 printf '[Login]\nHandleLidSwitch=suspend\nHandleLidSwitchExternalPower=suspend\nHandleLidSwitchDocked=ignore\n' | sudo tee "$lid" >/dev/null
-# No auto-removal of existing programs or changes to TLP/sshd/bootloader.
+# No changes to TLP/sshd/bootloader. Only explicitly listed Noctalia packages are removed.
 echo 'Restoring third-party plugins from pinned revisions; review upstream code before enabling.'
 read -r -p 'Vratiti tri Dux plugina? [y/N] ' plug
 if [[ $plug == [yY] ]]; then dms plugins restore "$HOME/.config/dms/plugins.lock.json" || echo 'Plugin restore nije uspeo; ponovi posle prijave.'; fi
-read -r -p 'Prijaviti se sada na Tailscale? [Y/n] ' ts
-if [[ $ts != [nN] ]]; then sudo tailscale up; fi
 echo "Backup: $backup"
-if [[ -z ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then
-  read -r -p 'Podesiti Dux Greeter sada? [y/N] ' gr
-  if [[ $gr == [yY] ]]; then bash scripts/setup-greeter.sh; fi
-fi
-echo 'Ako greeter nije podešen: bash scripts/setup-greeter.sh iz TTY. Potom restartuj i testiraj lock/suspend.' 
+# Set up replacement login before removing the old shell and greeter.
+bash scripts/setup-greeter.sh
+remove_noctalia "$backup"
+read -r -p 'Prijaviti se sada na Tailscale? [Y/n] ' ts
+if [[ $ts != [nN] ]]; then sudo tailscale up || echo "Tailscale prijavu mozes ponoviti kasnije: sudo tailscale up"; fi
+echo 'Gotovo. Dux je pripremljen za sledecu Niri sesiju.'
+echo 'Restartuj: sudo reboot'
+echo "Backup: $backup"
