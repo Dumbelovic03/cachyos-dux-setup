@@ -6,7 +6,7 @@ config="$HOME/.config"
 pending="$config/.cachyos-dux-pending-niri"
 old="$config/.cachyos-dux-old-niri-$(date +%Y%m%d-%H%M%S)-$$"
 if [[ -d $pending && ! -L $pending ]]; then
-    niri --config "$pending/config.kdl" validate
+    niri validate --config "$pending/config.kdl"
     if [[ -e $config/niri || -L $config/niri ]]; then mv -- "$config/niri" "$old"; fi
     if ! mv -- "$pending" "$config/niri"; then
         if [[ -e $old || -L $old ]]; then mv -- "$old" "$config/niri"; fi
@@ -16,7 +16,7 @@ if [[ -d $pending && ! -L $pending ]]; then
 fi
 # A successful previous deployment can be retried if package cleanup failed.
 [[ -f $config/niri/config.kdl ]] || exit 1
-niri --config "$config/niri/config.kdl" validate
+niri validate --config "$config/niri/config.kdl"
 # Move only known Noctalia paths to private backup; no destructive deletion.
 backup="$HOME/.local/state/cachyos-dux-setup/noctalia-$(date +%Y%m%d-%H%M%S)-$$"
 for rel in .config/noctalia .config/noctalia-shell .config/quickshell/noctalia-shell .local/state/noctalia .local/share/noctalia .config/autostart/noctalia.desktop .config/autostart/noctalia-shell.desktop; do

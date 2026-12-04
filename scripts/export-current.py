@@ -16,9 +16,5 @@ session=home/'.local/state/dms/session.json'
 if session.is_file():
  data=json.loads(session.read_text()); keys={'nightModeEnabled','nightModeAutoEnabled','nightModeTemperature','nightModeTargetTemp','nightModeStartTime','nightModeEndTime','isLightMode','wallpaperPath','wallpaperFillMode'}
  selected={k:v for k,v in data.items() if k in keys and isinstance(v,(str,int,float,bool))}
+ (private/'extras').mkdir(parents=True,exist_ok=True)
  (private/'extras/session.json').write_text(json.dumps(selected,ensure_ascii=False,indent=2).replace(str(home),'@HOME@')+'\n')
-# Only main text configs, not arbitrary include files, SSH or application data.
-for name in ('kitty/kitty.conf','fastfetch/config.jsonc','fastfetch/config.json'):
- src=home/'.config'/name
- if src.is_file() and not src.is_symlink():
-  dst=private/'extras'/name; dst.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(src,dst)

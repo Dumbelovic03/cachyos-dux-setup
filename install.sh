@@ -6,6 +6,7 @@ trap 'echo "Instalacija prekinuta na liniji $LINENO. Procitaj gresku iznad; ne r
 source scripts/select-apps.sh
 source scripts/select-wallpapers.sh
 source scripts/migrate-noctalia.sh
+source scripts/login-shell.sh
 mapfile -t required < packages/system.txt
 mapfile -t apps < packages/apps.txt
 mapfile -t flat < packages/flatpak.txt
@@ -33,6 +34,7 @@ else
 fi
 show_app_plan
 if [[ ${1:-} != --plan ]]; then show_wallpaper_plan; fi
+if command -v python3 >/dev/null; then python3 scripts/terminal-configs.py status; fi
 (( !plan_only )) || exit 0
 read -r -p 'Instalirati izabrane pakete, zameniti Noctaliu Dux-om i vratiti konfiguraciju? [y/N] ' answer
 [[ $answer == [yY] ]] || exit 0
@@ -52,7 +54,7 @@ for pkg in "${selected_apps[@]}"; do if pacman -Si "$pkg" >/dev/null 2>&1; then 
 ((${#available[@]}==0)) || sudo pacman -S --needed "${available[@]}"
 if ((${#selected_flat[@]})); then
   flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-  flatpak install --user -y flathub "${selected_flat[@]}"
+  flatpak install --user --noninteractive -y flathub "${selected_flat[@]}"
 fi
 umask 077
 backup="$HOME/.local/state/cachyos-dux-setup/backup-$(date +%Y%m%d-%H%M%S)-$$"
@@ -62,7 +64,7 @@ for f in .config/niri .config/dms .config/gtk-3.0 .config/gtk-4.0 .config/paru .
 done
 stage=$(mktemp -d); trap 'rm -rf -- "$stage"' EXIT
 python3 scripts/render.py "$stage"
-niri --config "$stage/.config/niri/config.kdl" validate
+niri validate --config "$stage/.config/niri/config.kdl"
 # Never replace the live Niri config; deploy it at the next boot before login.
 # Dux settings can be installed now on the intended stock Noctalia system.
 mkdir -p "$HOME/.config"
@@ -79,10 +81,10 @@ line='source "$HOME/.config/cachyos-dux-setup/paru-function.sh"'
 grep -Fxq "$line" "$HOME/.bashrc" || printf '\n%s\n' "$line" >> "$HOME/.bashrc"
 install -Dm644 scripts/paru.fish "$HOME/.config/fish/functions/paru.fish"
 if (( restore_wallpapers )); then
-    copy_wallpapers "$ROOT/.private/Pozadine" "$HOME/Documents/Pozadine"
+    copy_wallpapers "$wallpaper_source" "$HOME/Documents/Pozadine"
 fi
 if [[ -d "$ROOT/.private/extras" ]]; then
-  read -r -p 'Vratiti privatne UI postavke i Kitty/Fastfetch (iz lokalnog backupa)? [y/N] ' extra
+  read -r -p 'Vratiti dodatne privatne Dux UI postavke (iz lokalnog backupa)? [y/N] ' extra
   if [[ $extra == [yY] ]]; then
     if [[ -f $HOME/.local/state/dms/session.json ]]; then cp -a "$HOME/.local/state/dms/session.json" "$backup/session.json"; fi
     if (( restore_wallpapers )); then
@@ -92,6 +94,15 @@ if [[ -d "$ROOT/.private/extras" ]]; then
     fi
   fi
 fi
+# Restore selected terminal configs automatically, even over stock files.
+terminal_apps=()
+for app in kitty fastfetch; do
+    if [[ " ${selected_apps[*]} " == *" $app "* ]]; then terminal_apps+=("$app"); fi
+done
+if ((${#terminal_apps[@]})); then
+    python3 scripts/terminal-configs.py restore --backup "$backup" --apps "${terminal_apps[@]}"
+fi
+set_login_bash
 # No entire browser profiles, only two defaults in the installed browser policy.
 if [[ " ${selected_apps[*]} " == *" zen-browser-bin "* ]] && pacman -Q zen-browser-bin >/dev/null 2>&1; then
  appini=$(pacman -Ql zen-browser-bin | awk '$2 ~ /\/application\.ini$/ && !found {print $2; found=1}')

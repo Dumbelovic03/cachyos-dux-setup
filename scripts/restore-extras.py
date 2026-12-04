@@ -5,12 +5,6 @@ parser=argparse.ArgumentParser()
 parser.add_argument("--skip-wallpapers",action="store_true")
 args=parser.parse_args()
 root=Path(__file__).resolve().parents[1]; home=Path.home(); extras=root/'.private/extras'
-for name in ('kitty/kitty.conf','fastfetch/config.jsonc','fastfetch/config.json'):
- src=extras/name
- if src.is_file():
-  dst=home/'.config'/name
-  if dst.exists(): print(f'Preskacem postojeci {name}'); continue
-  dst.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(src,dst)
 src=extras/'session.json'; dst=home/'.local/state/dms/session.json'
 if src.is_file():
  data=json.loads(dst.read_text()) if dst.is_file() else {}

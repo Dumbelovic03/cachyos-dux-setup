@@ -10,6 +10,7 @@ chmod 700 .private
 # Export only selected current configuration to an ignored local review area.
 # Never automatically overwrite public templates or commit/push.
 python3 scripts/export-current.py
+python3 scripts/terminal-configs.py export
 if [[ -d $HOME/Documents/Pozadine ]]; then
   copy_wallpapers "$HOME/Documents/Pozadine" "$ROOT/.private/Pozadine"
 fi
