@@ -7,6 +7,9 @@ root = Path(__file__).resolve().parents[1]
 home = Path.home()
 extra = root / '.private/extras'
 apps = ('kitty', 'fastfetch')
+templates = root / 'config/terminal'
+def restore_source(app):
+    return extra/app if list(files(extra/app)) else templates/app
 text_types = {'.conf', '.json', '.jsonc', '.theme', '.txt', '.toml', '.ini', '.yaml', '.yml', '.css', '.svg'}
 image_types = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.ico', '.avif', '.webp', '.jpeg'}
 excluded = {'cache', 'history', 'logs', 'sessions', 'ssh', 'secrets', 'tokens', 'keys', '__pycache__'}
@@ -54,9 +57,10 @@ def export():
 def restore(backup, chosen):
     os.umask(0o077)
     for app in chosen:
-        entries = list(files(extra / app))
+        source = restore_source(app)
+        entries = list(files(source))
         if not entries:
-            print(f'UPOZORENJE: nema licne {app} konfiguracije u .private/extras; fabricka ostaje.')
+            print(f'UPOZORENJE: nema {app} konfiguracije; fabricka ostaje.')
             continue
         dest = home / '.config' / app
         if dest.is_symlink(): raise RuntimeError(f'Odbijen symlink: {dest}')
@@ -75,7 +79,7 @@ def restore(backup, chosen):
                 except UnicodeDecodeError: shutil.copyfile(p, target)
             else: shutil.copyfile(p, target)
         # Prevent a stock config.jsonc from shadowing a restored config.json.
-        if app == 'fastfetch' and (extra/app/'config.json').is_file() and not (extra/app/'config.jsonc').is_file():
+        if app == 'fastfetch' and (source/'config.json').is_file() and not (source/'config.jsonc').is_file():
             stock = dest/'config.jsonc'
             if stock.is_file(): stock.unlink()
         print(f'{app}: vraceno {len(entries)} fajlova; prethodna konfiguracija: {backup}')
@@ -88,7 +92,7 @@ a=parser.parse_args()
 if a.action=='export': export()
 elif a.action=='status':
     for app in a.apps:
-        print(f'{app}: {len(list(files(extra/app)))} fajlova u privatnom backupu.')
+        print(f'{app}: {len(list(files(restore_source(app))))} dostupnih fajlova.')
 else:
     backup=a.backup or home/'.local/state/cachyos-dux-setup'/('terminal-backup-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid()))
     restore(backup, a.apps)

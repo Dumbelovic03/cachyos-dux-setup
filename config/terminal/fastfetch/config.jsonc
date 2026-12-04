@@ -1,0 +1,27 @@
+{
+  "logo": {
+    "type": "file",
+    "source": "@HOME@/.config/fastfetch/thinkpad.txt",
+    "color": {
+      "1": "red"
+    }
+  },
+  "modules": [
+    "title",
+    "separator",
+    "host",
+    "os",
+    "kernel",
+    "uptime",
+    "wm",
+    "terminal",
+    "shell",
+    "terminalfont",
+    "packages",
+    "display",
+    "cpu",
+    "gpu",
+    "memory",
+    "disk"
+  ]
+}

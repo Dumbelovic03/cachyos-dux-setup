@@ -11,10 +11,10 @@ for folder in ('niri','dms','bin'):
   dest=private/'review'/folder/rel; dest.parent.mkdir(parents=True,exist_ok=True)
   # This is a PRIVATE review copy, not a sanitized public configuration.
   dest.write_text(source.read_text().replace(str(home),'@HOME@'))
-# Session runtime is excluded except known UI preferences. No full session or history.
+# Only known non-wallpaper runtime UI preferences are exported privately.
 session=home/'.local/state/dms/session.json'
 if session.is_file():
- data=json.loads(session.read_text()); keys={'nightModeEnabled','nightModeAutoEnabled','nightModeTemperature','nightModeTargetTemp','nightModeStartTime','nightModeEndTime','isLightMode','wallpaperPath','wallpaperFillMode'}
+ data=json.loads(session.read_text()); keys={'nightModeEnabled','nightModeAutoEnabled','nightModeTemperature','nightModeTargetTemp','nightModeStartTime','nightModeEndTime','isLightMode'}
  selected={k:v for k,v in data.items() if k in keys and isinstance(v,(str,int,float,bool))}
  (private/'extras').mkdir(parents=True,exist_ok=True)
- (private/'extras/session.json').write_text(json.dumps(selected,ensure_ascii=False,indent=2).replace(str(home),'@HOME@')+'\n')
+ (private/'extras/session.json').write_text(json.dumps(selected,ensure_ascii=False,indent=2)+'\n')

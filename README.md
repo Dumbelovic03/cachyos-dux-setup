@@ -1,14 +1,14 @@
 # CachyOS + Dux Setup
 
-## Preduslovi
+## Prerequisites
 
 - CachyOS
-- Niri (označiti tokom instalacije)
+- Niri selected during installation
 - Limine bootloader
 
-## Instalacija
+## Installation
 
-U Alacritty terminalu (Fish shell):
+Open Alacritty and run:
 
 ```bash
 sudo pacman -S --needed git
@@ -17,4 +17,5 @@ cd cachyos-dux-setup
 bash install.sh
 ```
 
-Nakon uspešne instalacije: `sudo reboot`.
+Select applications, then reboot when installation completes. Tailscale login is manual (`sudo tailscale up`).
+

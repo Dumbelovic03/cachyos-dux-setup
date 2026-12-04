@@ -4,7 +4,7 @@ set -Eeuo pipefail
 if ! command -v dms-greeter >/dev/null; then
     found=0
     for pkg in dux-greeter dux-greeter-bin greetd-dms-greeter-bin; do
-        if pacman -Si "$pkg" >/dev/null 2>&1; then sudo pacman -S --needed "$pkg"; found=1; break; fi
+        if pacman -Si "$pkg" >/dev/null 2>&1; then sudo pacman -S --needed --noconfirm "$pkg"; found=1; break; fi
     done
     if (( !found )); then
         [[ $(uname -m) == x86_64 ]] || { echo 'Manual greeter download requires x86_64.' >&2; exit 1; }
@@ -35,4 +35,5 @@ done
 sudo systemctl enable --force greetd.service
 sudo systemctl is-enabled --quiet greetd.service
 # Sync theme only; never run dms-greeter enable (it starts greetd immediately).
-dms-greeter sync || echo 'Upozorenje: tema greeter-a nije sinhronizovana; ponovi dms-greeter sync nakon restarta.'
+sudo usermod -aG greeter "$(id -un)"
+DMS_PRIVESC=sudo dms-greeter sync </dev/null || echo 'Upozorenje: tema greeter-a nije sinhronizovana; ponovi dms-greeter sync nakon restarta.'
